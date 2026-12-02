@@ -6,7 +6,6 @@ import org.slf4j.MDC
 const val REQUEST_ID = "requestId"
 
 /**
- * Corre [block] con [context] en el MDC y después lo deja como estaba. Los valores null no se agregan.
  *
  * El contexto va en el MDC y no en el texto del mensaje: así cada dato sale como un campo aparte en el
  * JSON de los logs, y New Relic los reenvía como atributos que se pueden filtrar (`context.snippetId`).

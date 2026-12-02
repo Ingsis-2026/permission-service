@@ -14,6 +14,7 @@ import org.springframework.http.MediaType
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.delete
+import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import java.util.UUID
 import kotlin.test.assertTrue
@@ -73,5 +74,45 @@ class RequestIdTest(
         }
 
         assertTrue("revoked=1" in output.logLine("Se revocaron los permisos del snippet"))
+    }
+
+    private fun CapturedOutput.accessLine(request: String) = out.lines().single { "$request (" in it }
+
+    @Test
+    fun `cada pedido deja una linea con el metodo, la ruta, el status y el id del pedido`(output: CapturedOutput) {
+        grant()
+
+        val line = output.accessLine("POST /permissions -> 201")
+        listOf("requestId=abc-123", "method=POST", "status=201", "durationMs=").forEach { assertTrue(it in line, line) }
+    }
+
+    @Test
+    fun `un pedido rechazado por el token tambien queda en el log`(output: CapturedOutput) {
+        mockMvc.post("/permissions") {
+            header(REQUEST_ID_HEADER, "abc-123")
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"snippetId": "$snippetId", "userId": "auth0|ana", "role": "OWNER"}"""
+        }
+
+        assertTrue("requestId=abc-123" in output.accessLine("POST /permissions -> 401"))
+    }
+
+    @Test
+    fun `una consulta queda en el log con lo que respondio`(output: CapturedOutput) {
+        // En la URL y no con param(): así llega como query string, igual que desde snippet-service.
+        mockMvc.get("/permissions?snippetId={snippetId}&userId={userId}", snippetId, "ana") {
+            with(asSnippetService())
+            header(REQUEST_ID_HEADER, "abc-123")
+        }
+
+        assertTrue("requestId=abc-123" in output.logLine("El usuario no tiene permisos sobre el snippet"))
+        assertTrue("requestId=abc-123" in output.accessLine("GET /permissions?snippetId=$snippetId&userId=ana -> 404"))
+    }
+
+    @Test
+    fun `el health check no se loguea`(output: CapturedOutput) {
+        mockMvc.get("/actuator/health")
+
+        assertTrue(output.out.lines().none { "/actuator/health ->" in it })
     }
 }
