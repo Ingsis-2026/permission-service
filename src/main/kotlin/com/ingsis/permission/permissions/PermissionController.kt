@@ -49,7 +49,7 @@ class PermissionController(
                 throw PermissionAlreadyExistsException(request.snippetId, request.userId)
             }
             val permission = repository.save(Permission(request.snippetId, request.userId, request.role))
-            log.info("Se otorgó un permiso")
+            log.info("Se otorgó el permiso {} al usuario {}", request.role, request.userId)
             permission.toResponse()
         }
 
@@ -62,10 +62,12 @@ class PermissionController(
         withLogContext(SNIPPET_ID to snippetId, USER_ID to userId) {
             val permission = repository.findBySnippetIdAndUserId(snippetId, userId)
             if (permission == null) {
-                log.info("El usuario no tiene permisos sobre el snippet")
+                log.info("El usuario {} no tiene permisos sobre el snippet", userId)
                 throw PermissionNotFoundException(snippetId, userId)
             }
-            withLogContext("role" to permission.role) { log.info("El usuario tiene un permiso sobre el snippet") }
+            withLogContext("role" to permission.role) {
+                log.info("El usuario {} tiene el permiso {} sobre el snippet", userId, permission.role)
+            }
             permission.toResponse()
         }
 
@@ -80,7 +82,7 @@ class PermissionController(
     ): List<PermissionResponse> {
         val permissions = if (role == null) repository.findAllByUserId(userId) else repository.findAllByUserIdAndRole(userId, role)
         withLogContext(USER_ID to userId, "role" to role, "snippets" to permissions.size) {
-            log.info("Se buscaron los snippets que el usuario puede ver: {}", permissions.size)
+            log.info("El usuario {} puede ver {} snippets", userId, permissions.size)
         }
         return permissions.map { it.toResponse() }
     }
@@ -95,7 +97,7 @@ class PermissionController(
         @RequestParam snippetId: UUID,
     ) {
         val revoked = repository.deleteAllBySnippetId(snippetId)
-        withLogContext(SNIPPET_ID to snippetId, "revoked" to revoked) { log.info("Se revocaron los permisos del snippet") }
+        withLogContext(SNIPPET_ID to snippetId, "revoked" to revoked) { log.info("Se revocaron {} permisos del snippet", revoked) }
     }
 
     private fun Permission.toResponse() = PermissionResponse(snippetId, userId, role)

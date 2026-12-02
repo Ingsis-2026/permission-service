@@ -52,7 +52,7 @@ class RequestIdTest(
     fun `un permiso otorgado queda en el log con el snippet, el usuario, el rol y el id del pedido`(output: CapturedOutput) {
         grant()
 
-        val line = output.logLine("Se otorgó un permiso")
+        val line = output.logLine("Se otorgó el permiso OWNER al usuario auth0|ana")
         listOf("requestId=abc-123", "snippetId=$snippetId", "userId=auth0|ana", "role=OWNER").forEach { assertTrue(it in line, line) }
     }
 
@@ -73,17 +73,25 @@ class RequestIdTest(
             param("snippetId", snippetId.toString())
         }
 
-        assertTrue("revoked=1" in output.logLine("Se revocaron los permisos del snippet"))
+        assertTrue("revoked=1" in output.logLine("Se revocaron 1 permisos del snippet"))
     }
 
-    private fun CapturedOutput.accessLine(request: String) = out.lines().single { "$request (" in it }
+    private fun CapturedOutput.line(text: String) = out.lines().single { text in it }
 
     @Test
-    fun `cada pedido deja una linea con el metodo, la ruta, el status y el id del pedido`(output: CapturedOutput) {
+    fun `cada pedido deja una linea al llegar, con para que es, y otra al responder`(output: CapturedOutput) {
         grant()
 
-        val line = output.accessLine("POST /permissions -> 201")
-        listOf("requestId=abc-123", "method=POST", "status=201", "durationMs=").forEach { assertTrue(it in line, line) }
+        val arrival = output.line("→ Llega POST /permissions: otorgar un permiso")
+        assertTrue("requestId=abc-123" in arrival, arrival)
+        val response = output.line("← Responde 201 (")
+        listOf("requestId=abc-123", "method=POST", "path=/permissions", "status=201", "durationMs=").forEach {
+            assertTrue(it in response, response)
+        }
+        assertTrue(
+            output.out.indexOf("→ Llega POST") < output.out.indexOf("Se otorgó") &&
+                output.out.indexOf("Se otorgó") < output.out.indexOf("← Responde 201"),
+        )
     }
 
     @Test
@@ -94,7 +102,7 @@ class RequestIdTest(
             content = """{"snippetId": "$snippetId", "userId": "auth0|ana", "role": "OWNER"}"""
         }
 
-        assertTrue("requestId=abc-123" in output.accessLine("POST /permissions -> 401"))
+        assertTrue("requestId=abc-123" in output.line("← Responde 401 ("))
     }
 
     @Test
@@ -105,14 +113,15 @@ class RequestIdTest(
             header(REQUEST_ID_HEADER, "abc-123")
         }
 
-        assertTrue("requestId=abc-123" in output.logLine("El usuario no tiene permisos sobre el snippet"))
-        assertTrue("requestId=abc-123" in output.accessLine("GET /permissions?snippetId=$snippetId&userId=ana -> 404"))
+        assertTrue("requestId=abc-123" in output.line("→ Llega GET /permissions?snippetId=$snippetId&userId=ana: consultar el permiso"))
+        assertTrue("requestId=abc-123" in output.logLine("El usuario ana no tiene permisos sobre el snippet"))
+        assertTrue("requestId=abc-123" in output.line("← Responde 404 ("))
     }
 
     @Test
     fun `el health check no se loguea`(output: CapturedOutput) {
         mockMvc.get("/actuator/health")
 
-        assertTrue(output.out.lines().none { "/actuator/health ->" in it })
+        assertTrue(output.out.lines().none { "/actuator/health" in it && ("→ Llega" in it || "← Responde" in it) })
     }
 }
