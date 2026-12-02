@@ -28,9 +28,11 @@ data class PermissionResponse(
 )
 
 /**
- * Cada cambio de permisos queda en el log (INFO) con el snippet, el usuario y el rol en el MDC. Las consultas
- * no: son la mayoría de los pedidos y no cambian nada. Un permiso que no existe es una respuesta esperada
- * (alguien abre un snippet que no le compartieron), así que va en DEBUG.
+ * Cada cambio y cada consulta de permisos queda en el log (INFO) con el snippet, el usuario y el rol en el MDC,
+ * además de la línea del pedido ([com.ingsis.permission.observability.AccessLogFilter]): siguiendo el `requestId`
+ * de un pedido se ve qué le respondió permission-service a snippet-service. Un permiso que no existe es una
+ * respuesta esperada (alguien abre un snippet que no le compartieron), pero también va en INFO: es lo que explica
+ * un 403 en snippet-service.
  */
 @RestController
 class PermissionController(
@@ -57,11 +59,15 @@ class PermissionController(
         @RequestParam snippetId: UUID,
         @RequestParam userId: String,
     ): PermissionResponse =
-        repository.findBySnippetIdAndUserId(snippetId, userId)?.toResponse()
-            ?: withLogContext(SNIPPET_ID to snippetId, USER_ID to userId) {
-                log.debug("El usuario no tiene permisos sobre el snippet")
+        withLogContext(SNIPPET_ID to snippetId, USER_ID to userId) {
+            val permission = repository.findBySnippetIdAndUserId(snippetId, userId)
+            if (permission == null) {
+                log.info("El usuario no tiene permisos sobre el snippet")
                 throw PermissionNotFoundException(snippetId, userId)
             }
+            withLogContext("role" to permission.role) { log.info("El usuario tiene un permiso sobre el snippet") }
+            permission.toResponse()
+        }
 
     /**
      * US5: los permisos de un usuario sobre todos sus snippets, para listar los que puede ver.
@@ -73,6 +79,9 @@ class PermissionController(
         @RequestParam(required = false) role: Role?,
     ): List<PermissionResponse> {
         val permissions = if (role == null) repository.findAllByUserId(userId) else repository.findAllByUserIdAndRole(userId, role)
+        withLogContext(USER_ID to userId, "role" to role, "snippets" to permissions.size) {
+            log.info("Se buscaron los snippets que el usuario puede ver: {}", permissions.size)
+        }
         return permissions.map { it.toResponse() }
     }
 
